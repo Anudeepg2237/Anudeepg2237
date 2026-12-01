@@ -1,5 +1,5 @@
-"""Draws contrib-light.svg and contrib-dark.svg: the last year's contributions as an app window,
-in the same style as the profile cards. The README shows the one matching the visitor's GitHub theme.
+"""Draws contrib.svg: the last year's contributions as a dark app window, matching the profile's
+"aura" look (film-black header with a cursor lifting a window, dark window cards). One version for both themes.
 
 Runs daily in GitHub Actions, stdlib only. README images can't load fonts, so text is drawn from
 glyph outlines in glyphs.json (Schibsted Grotesk, OFL), which make.py generates.
@@ -8,17 +8,15 @@ Env: GITHUB_TOKEN (required), LOGIN (default Anudeepg2237).
 import datetime, json, os, pathlib, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
-OUT_DIR = HERE.parents[1]
-# GitHub's own light/dark UI colours, so the windows sit in the page like native boxes.
-THEMES = {
-    "light": dict(fg="#1F2328", muted="#59636E", body="#FFFFFF", bar="#F6F8FA", back="#EAEEF2", line="#D1D9E0",
-                  cells=("#EFF2F5", "#D1D9E0", "#9198A1", "#59636E", "#1F2328")),
-    "dark": dict(fg="#F0F6FC", muted="#9198A1", body="#151B23", bar="#212830", back="#262C36", line="#3D444D",
-                 cells=("#212830", "#3D444D", "#656C76", "#9198A1", "#F0F6FC")),
-}
+OUT = HERE.parents[1] / "contrib.svg"
+# Aura palette: GitHub's darkest tones, no colour (user picked "aura farming" over a cinema and a gaming look)
+AURA = dict(fg="#F0F6FC", muted="#8B949E", body="#010409", bar="#0D1117", line="#30363D",
+            cells=("#161B22", "#2D333B", "#545D68", "#8B949E", "#F0F6FC"))
 LEVELS = ("NONE", "FIRST_QUARTILE", "SECOND_QUARTILE", "THIRD_QUARTILE", "FOURTH_QUARTILE")
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 TITLE, SUFFIX = "Contributions", " in the last year"
+GRAIN = ('<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/>'
+         '<feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0"/></filter>')
 
 
 def controls(c, right, cy, s=12, gap=26, sw=2.5):
@@ -30,10 +28,10 @@ def controls(c, right, cy, s=12, gap=26, sw=2.5):
             f'<path {st} d="M{x3} {cy - s / 2}l{s} {s}M{x3 + s} {cy - s / 2}l{-s} {s}"/>')
 
 
-def window(c, x, y, w, h, bar, sw, rx=12, clip="w", fill=None, bar_fill=None):
+def window(c, x, y, w, h, bar, sw, rx=12, clip="w"):
     return (f'<clipPath id="{clip}"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}"/></clipPath>'
-            f'<g clip-path="url(#{clip})"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill or c["body"]}"/>'
-            f'<rect x="{x}" y="{y}" width="{w}" height="{bar}" fill="{bar_fill or c["bar"]}"/></g>'
+            f'<g clip-path="url(#{clip})"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{c["body"]}"/>'
+            f'<rect x="{x}" y="{y}" width="{w}" height="{bar}" fill="{c["bar"]}"/></g>'
             f'<path stroke="{c["line"]}" stroke-width="{sw}" d="M{x} {y + bar}h{w}"/>'
             f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="none" stroke="{c["line"]}" stroke-width="{sw}"/>')
 
@@ -69,7 +67,7 @@ def calendar(login, token):
     return data["data"]["user"]["contributionsCollection"]["contributionCalendar"]
 
 
-def draw(cal, c):
+def draw(cal, c=AURA):
     weeks, total = cal["weeks"], cal["totalContributions"]
     x, y, w, bar, pad = 4, 4, 1192, 54, 40
     pitch = (w - 2 * pad) / len(weeks)
@@ -99,6 +97,5 @@ def draw(cal, c):
 if __name__ == "__main__":
     cal = calendar(os.environ.get("LOGIN", "Anudeepg2237"), os.environ["GITHUB_TOKEN"])
     assert cal["weeks"] and all(len(wk["contributionDays"]) <= 7 for wk in cal["weeks"])
-    for name, colours in THEMES.items():
-        (OUT_DIR / f"contrib-{name}.svg").write_text(draw(cal, colours), encoding="utf-8")
-    print(f"wrote contrib-light.svg + contrib-dark.svg: {cal['totalContributions']} contributions, {len(cal['weeks'])} weeks")
+    OUT.write_text(draw(cal), encoding="utf-8")
+    print(f"wrote {OUT.name}: {cal['totalContributions']} contributions, {len(cal['weeks'])} weeks")
