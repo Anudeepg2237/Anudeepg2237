@@ -3,9 +3,9 @@
 
 Runs daily in GitHub Actions, stdlib only. README images can't load fonts, so text is drawn from
 glyph outlines in glyphs.json (Schibsted Grotesk, OFL), which make.py generates.
-Env: GITHUB_TOKEN (required), LOGIN (default Anudeepg2237).
+Env: LOGIN (default Anudeepg2237). No token: it reads the public contribution page.
 """
-import datetime, json, os, pathlib, urllib.request
+import datetime, json, os, pathlib, re, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "contrib.svg"
@@ -54,17 +54,23 @@ def text(s, size, x, y, wght, fill, anchor="start"):
     return f'<g fill="{fill}" transform="translate({x:.1f} {y:.1f}) scale({k:.5f} {-k:.5f})">{"".join(parts)}</g>'
 
 
-def calendar(login, token):
-    q = ("query($l:String!){user(login:$l){contributionsCollection{contributionCalendar{"
-         "totalContributions weeks{contributionDays{date contributionLevel}}}}}}")
-    req = urllib.request.Request(
-        "https://api.github.com/graphql",
-        data=json.dumps({"query": q, "variables": {"l": login}}).encode(),
-        headers={"Authorization": f"bearer {token}", "User-Agent": "profile-contrib-graph"})
-    data = json.load(urllib.request.urlopen(req, timeout=30))
-    if data.get("errors"):
-        raise SystemExit(f"GitHub API error: {data['errors']}")
-    return data["data"]["user"]["contributionsCollection"]["contributionCalendar"]
+def calendar(login):
+    """Reads the public contribution page, the same one visitors see.
+    The Action's built-in token can't see private-repo contributions (it read 182 when the profile showed 194)."""
+    req = urllib.request.Request(f"https://github.com/users/{login}/contributions",
+                                 headers={"User-Agent": "profile-contrib-graph"})
+    html = urllib.request.urlopen(req, timeout=30).read().decode()
+    days = sorted((m["date"], LEVELS[int(m["lvl"])]) for m in re.finditer(
+        r'data-date="(?P<date>\d{4}-\d\d-\d\d)"[^>]*data-level="(?P<lvl>[0-4])"', html))
+    total = re.search(r"([\d,]+)\s+contributions?\s+in the last year", re.sub(r"\s+", " ", html))
+    if len(days) < 300 or not total:
+        raise SystemExit(f"contribution page changed: {len(days)} days, total found: {bool(total)}")
+    weeks = []
+    for date, level in days:  # weeks start on Sunday, like GitHub's grid
+        if not weeks or datetime.date.fromisoformat(date).weekday() == 6:
+            weeks.append({"contributionDays": []})
+        weeks[-1]["contributionDays"].append({"date": date, "contributionLevel": level})
+    return {"totalContributions": int(total[1].replace(",", "")), "weeks": weeks}
 
 
 def draw(cal, c=AURA):
@@ -95,7 +101,7 @@ def draw(cal, c=AURA):
 
 
 if __name__ == "__main__":
-    cal = calendar(os.environ.get("LOGIN", "Anudeepg2237"), os.environ["GITHUB_TOKEN"])
+    cal = calendar(os.environ.get("LOGIN", "Anudeepg2237"))
     assert cal["weeks"] and all(len(wk["contributionDays"]) <= 7 for wk in cal["weeks"])
     OUT.write_text(draw(cal), encoding="utf-8")
     print(f"wrote {OUT.name}: {cal['totalContributions']} contributions, {len(cal['weeks'])} weeks")
